@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RailBiz AI 브리핑</title>
+<style>
+  body { margin:0; padding:0; background:#f4f6f9; font-family:'맑은 고딕','Apple SD Gothic Neo',sans-serif; }
+  .wrapper { max-width:700px; margin:0 auto; padding:24px 12px; }
+  .header { background:linear-gradient(135deg,#1a3c6e 0%,#2d6bb5 100%); border-radius:12px 12px 0 0; padding:28px 32px; }
+  .header h1 { margin:0; color:#fff; font-size:22px; letter-spacing:-0.5px; }
+  .header .date { color:#a8c8f8; font-size:13px; margin-top:6px; }
+  .body { background:#fff; padding:28px 32px; border-radius:0 0 12px 12px; box-shadow:0 2px 12px rgba(0,0,0,.08); }
+  .stats { display:flex; gap:12px; margin-bottom:24px; }
+  .stat-box { flex:1; background:#f0f5ff; border-radius:8px; padding:14px; text-align:center; }
+  .stat-box .num { font-size:28px; font-weight:700; color:#2d6bb5; }
+  .stat-box .label { font-size:12px; color:#666; margin-top:4px; }
+  .summary-box { background:#fffbf0; border-left:4px solid #f5a623; border-radius:4px; padding:16px 20px; margin-bottom:24px; font-size:14px; line-height:1.8; color:#333; white-space:pre-wrap; }
+  h2 { font-size:15px; color:#1a3c6e; margin:24px 0 10px; padding-bottom:6px; border-bottom:2px solid #e8eef8; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  thead th { background:#2d6bb5; color:#fff; padding:10px 8px; text-align:left; font-weight:600; }
+  tbody tr:hover { background:#f5f8ff; }
+  tbody td { padding:8px; border-bottom:1px solid #eee; color:#444; vertical-align:top; }
+  a { color:#2d6bb5; text-decoration:none; }
+  a:hover { text-decoration:underline; }
+  .footer { text-align:center; font-size:11px; color:#aaa; padding:20px 0 0; }
+  @media (max-width:600px) {
+    .stats { flex-direction:column; }
+    .body { padding:16px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrapper">
+  <div class="header">
+    <h1>🚄 RailBiz AI 브리핑</h1>
+    <div class="date">{today} | 자동 수집·정리 리포트</div>
+  </div>
+  <div class="body">
+
+    <div class="stats">
+      <div class="stat-box">
+        <div class="num">{announcement_count}</div>
+        <div class="label">입찰공고</div>
+      </div>
+      <div class="stat-box">
+        <div class="num">{committee_count}</div>
+        <div class="label">위원모집</div>
+      </div>
+      <div class="stat-box">
+        <div class="num">{startup_count}</div>
+        <div class="label">지원사업</div>
+      </div>
+    </div>
+
+    <h2>AI 요약 브리핑</h2>
+    <div class="summary-box">{summary_html}</div>
+
+    <h2>나라장터 입찰공고</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>키워드</th><th>공고명</th><th>발주처</th><th>금액</th><th>마감일</th><th>링크</th>
+        </tr>
+      </thead>
+      <tbody>{ann_rows}</tbody>
+    </table>
+
+    <h2>위원 모집 공고</h2>
+    <table>
+      <thead>
+        <tr><th>기관명</th><th>모집명</th><th>접수기간</th><th>링크</th></tr>
+      </thead>
+      <tbody>{com_rows}</tbody>
+    </table>
+
+    <h2>창업·정부지원사업</h2>
+    <table>
+      <thead>
+        <tr><th>사업명</th><th>지원금액</th><th>신청기간</th><th>링크</th></tr>
+      </thead>
+      <tbody>{sta_rows}</tbody>
+    </table>
+
+  </div>
+  <div class="footer">
+    RailBiz AI Agent · 자동 발송 메일입니다 · <a href="mailto:{EMAIL_ADDRESS}">수신거부</a>
+  </div>
+</div>
+</body>
+</html>
