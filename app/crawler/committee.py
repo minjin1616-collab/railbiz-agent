@@ -1,4 +1,4 @@
-"""위원 모집 공고 크롤러."""
+"""위원 모집 공고 크롤러 — 조달청, 나라장터, 주요 위원회 기관 홈페이지."""
 import logging
 import os
 import sys
@@ -13,33 +13,75 @@ from db.database import insert_committee
 
 logger = logging.getLogger(__name__)
 
-SOURCES = [
+COMMITTEE_SITES = [
     {
-        "name": "나라장터 공지",
-        "url": "https://www.g2b.go.kr:8081/ep/tbid/tbBidList.do",
-        "params_template": {
-            "bidSearchType": "3",
-            "searchString": "{keyword}",
-            "pageIndex": "1",
-        },
+        "name": "한국교통연구원",
+        "url": "https://www.koti.re.kr/user/bbs/BD_selectBbsList.do",
+        "params": {"q_bbsCode": "1009", "q_searchKeyTy": "sj___1002", "q_searchVal": "{keyword}"},
+        "base": "https://www.koti.re.kr",
+    },
+    {
+        "name": "한국철도기술연구원",
+        "url": "https://www.krri.re.kr/html/kr/board/board_list.html",
+        "params": {"menu_id": "103", "schStr": "{keyword}"},
+        "base": "https://www.krri.re.kr",
+    },
+    {
+        "name": "국가철도공단",
+        "url": "https://www.kr.or.kr/bbs/board.do",
+        "params": {"menuCd": "DOM_000000106001000000", "searchType": "title", "searchText": "{keyword}"},
+        "base": "https://www.kr.or.kr",
+    },
+    {
+        "name": "국토교통과학기술진흥원",
+        "url": "https://www.kaia.re.kr/portalWeb/bbs/selectBbsList.do",
+        "params": {"bbsCd": "1003", "searchCnd": "SJ", "searchWrd": "{keyword}"},
+        "base": "https://www.kaia.re.kr",
+    },
+    {
+        "name": "한국건설기술연구원",
+        "url": "https://www.kict.re.kr/user/bbs/BD_selectBbsList.do",
+        "params": {"q_bbsCode": "1014", "q_searchKeyTy": "sj___1002", "q_searchVal": "{keyword}"},
+        "base": "https://www.kict.re.kr",
+    },
+    {
+        "name": "한국연구재단",
+        "url": "https://www.nrf.re.kr/biz/info/notice/list",
+        "params": {"menu_no": "378", "biz_no": "", "search_keyword": "{keyword}"},
+        "base": "https://www.nrf.re.kr",
+    },
+    {
+        "name": "서울교통공사",
+        "url": "https://www.seoulmetro.co.kr/kr/board.do",
+        "params": {"menuIdx": "551", "searchType": "TITLE", "keyword": "{keyword}"},
+        "base": "https://www.seoulmetro.co.kr",
+    },
+    {
+        "name": "한국철도공사",
+        "url": "https://www.korail.com/site/main/notice/noticeList",
+        "params": {"searchType": "title", "searchWord": "{keyword}"},
+        "base": "https://www.korail.com",
     },
     {
         "name": "조달청",
-        "url": "https://www.pps.go.kr/bbs/selectBbsList.do",
-        "params_template": {
-            "bbsId": "BBSMSTR_000000000011",
-            "searchCnd": "0",
-            "searchWrd": "{keyword}",
-        },
+        "url": "https://www.pps.go.kr/kor/biz/commitee/commiteeApplyList.do",
+        "params": {"searchWrd": "{keyword}"},
+        "base": "https://www.pps.go.kr",
     },
 ]
 
+FILTER_KEYWORDS = COMMITTEE_KEYWORDS + COMMITTEE_FIELDS + [
+    "위원", "모집", "선발", "공모", "위촉"
+]
 
-def _parse_committee(html: str, keyword: str, source_name: str, base_url: str) -> list[dict]:
+
+def _parse_board(html: str, keyword: str, source_name: str, base_url: str) -> list[dict]:
     items = []
-    soup = BeautifulSoup(html, "html.parser")
+    soup = BeautifulSoup(html, "lxml")
 
-    rows = soup.select("table tbody tr, .board-list tbody tr, ul.bbs-list li")
+    rows = soup.select("table tbody tr")
+    if not rows:
+        rows = soup.select(".board-list li, .bbs-list li, .list-wrap li, ul.list li")
     if not rows:
         rows = soup.select("tr")
 
@@ -55,63 +97,74 @@ def _parse_committee(html: str, keyword: str, source_name: str, base_url: str) -
             if not title or len(title) < 4:
                 continue
 
-            if not any(kw in title for kw in COMMITTEE_KEYWORDS + COMMITTEE_FIELDS):
-                if keyword not in title:
-                    pass
+            if not any(kw in title for kw in FILTER_KEYWORDS):
+                continue
 
             href = title_el.get("href", "")
-            link = href if href.startswith("http") else base_url.rsplit("/", 1)[0] + "/" + href.lstrip("/")
+            if href.startswith("http"):
+                link = href
+            elif href.startswith("/"):
+                link = base_url + href
+            elif href:
+                link = base_url + "/" + href
+            else:
+                link = ""
 
-            org = cols[0].get_text(strip=True) if len(cols) > 0 else source_name
+            org = source_name
             period = ""
             for col in cols:
                 text = col.get_text(strip=True)
-                if "~" in text or "." in text and len(text) < 30:
+                if ("~" in text or ("." in text and len(text) < 25)):
                     period = text
                     break
 
-            items.append(
-                {"organization": org, "title": title, "period": period, "url": link, "keyword": keyword}
-            )
+            items.append({
+                "organization": org,
+                "title": title,
+                "period": period,
+                "url": link,
+                "keyword": keyword,
+            })
         except Exception as e:
-            logger.debug("위원모집 행 파싱 오류: %s", e)
+            logger.debug("%s 파싱 오류: %s", source_name, e)
 
     return items
 
 
-def search_pps_committee(keyword: str) -> list[dict]:
-    """조달청 위원모집 페이지 검색."""
-    url = "https://www.pps.go.kr/kor/biz/commitee/commiteeApplyList.do"
+def search_site(site: dict, keyword: str) -> list[dict]:
+    params = {k: v.replace("{keyword}", keyword) for k, v in site["params"].items()}
     try:
         resp = requests.get(
-            url,
-            params={"searchWrd": keyword},
+            site["url"],
+            params=params,
             headers=REQUEST_HEADERS,
             timeout=REQUEST_TIMEOUT,
             verify=False,
         )
         resp.encoding = "utf-8"
-        return _parse_committee(resp.text, keyword, "조달청", url)
+        items = _parse_board(resp.text, keyword, site["name"], site["base"])
+        if items:
+            logger.info("%s '%s': %d건 수집", site["name"], keyword, len(items))
+        return items
     except Exception as e:
-        logger.warning("조달청 위원모집 '%s': %s", keyword, e)
+        logger.debug("%s '%s' 접속 실패: %s", site["name"], keyword, e)
         return []
 
 
 def search_nara_committee(keyword: str) -> list[dict]:
-    """나라장터 입찰공고 중 위원 모집 검색."""
     url = "https://www.g2b.go.kr:8081/ep/tbid/tbBidList.do"
     try:
         resp = requests.get(
             url,
             params={"bidSearchType": "3", "searchString": keyword, "pageIndex": "1"},
-            headers=REQUEST_HEADERS,
+            headers={**REQUEST_HEADERS, "Referer": "https://www.g2b.go.kr/"},
             timeout=REQUEST_TIMEOUT,
             verify=False,
         )
         resp.encoding = "utf-8"
-        return _parse_committee(resp.text, keyword, "나라장터", url)
+        return _parse_board(resp.text, keyword, "나라장터", "https://www.g2b.go.kr")
     except Exception as e:
-        logger.warning("나라장터 위원모집 '%s': %s", keyword, e)
+        logger.debug("나라장터 위원모집 '%s': %s", keyword, e)
         return []
 
 
@@ -119,12 +172,19 @@ def run() -> list[dict]:
     all_items = []
     seen = set()
 
-    combined = [f"{kw} {field}" for kw in COMMITTEE_KEYWORDS for field in COMMITTEE_FIELDS[:2]]
-    combined += COMMITTEE_KEYWORDS
+    search_keywords = COMMITTEE_KEYWORDS + [
+        f"{kw} {field}" for kw in ["기술자문위원", "평가위원", "심의위원"] for field in COMMITTEE_FIELDS[:2]
+    ]
+    search_keywords = list(dict.fromkeys(search_keywords))
 
-    for keyword in combined[:12]:
+    for keyword in search_keywords[:15]:
         try:
-            items = search_pps_committee(keyword) + search_nara_committee(keyword)
+            items = []
+            for site in COMMITTEE_SITES:
+                items += search_site(site, keyword)
+                time.sleep(0.5)
+            items += search_nara_committee(keyword)
+
             new_count = 0
             for item in items:
                 key = (item["title"], item["organization"])
@@ -141,7 +201,9 @@ def run() -> list[dict]:
                 if saved:
                     new_count += 1
                 all_items.append(item)
-            logger.info("위원모집 '%s': 신규 %d건 저장", keyword, new_count)
+
+            if new_count:
+                logger.info("위원모집 '%s': 신규 %d건 저장", keyword, new_count)
             time.sleep(1)
         except Exception as e:
             logger.error("위원모집 크롤링 오류 ('%s'): %s", keyword, e)

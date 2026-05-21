@@ -6,7 +6,10 @@ import time
 import traceback
 from datetime import datetime
 
+import urllib3
 import schedule
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 sys.path.insert(0, os.path.dirname(__file__))
 from config import LOG_DIR, SCHEDULE_HOUR, SCHEDULE_MINUTE
