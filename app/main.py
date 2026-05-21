@@ -4,7 +4,7 @@ import os
 import sys
 import time
 import traceback
-from datetime import datetime
+from datetime import datetime, date
 
 import urllib3
 import schedule
@@ -92,6 +92,32 @@ def run_job():
     logger.info("=" * 60)
 
 
+def _today_email_sent() -> bool:
+    """오늘 이미 이메일 발송 성공 여부 확인."""
+    try:
+        from db.database import get_conn
+        conn = get_conn()
+        row = conn.execute(
+            """SELECT COUNT(*) FROM email_logs
+               WHERE status='success'
+               AND date(sent_at)=date('now','localtime')"""
+        ).fetchone()
+        conn.close()
+        return (row[0] > 0)
+    except Exception:
+        return False
+
+
+def _should_catchup() -> bool:
+    """오늘 7시가 지났는데 이메일이 안 갔으면 True."""
+    now = datetime.now()
+    scheduled_passed = (
+        now.hour > SCHEDULE_HOUR
+        or (now.hour == SCHEDULE_HOUR and now.minute >= SCHEDULE_MINUTE)
+    )
+    return scheduled_passed and not _today_email_sent()
+
+
 def main():
     logger.info("RailBiz AI Agent 시작")
     logger.info("스케줄: 매일 %02d:%02d", SCHEDULE_HOUR, SCHEDULE_MINUTE)
@@ -100,9 +126,17 @@ def main():
 
     schedule.every().day.at(f"{SCHEDULE_HOUR:02d}:{SCHEDULE_MINUTE:02d}").do(run_job)
 
+    # 즉시 실행 플래그
     if "--run-now" in sys.argv or os.environ.get("RUN_NOW", "").lower() in ("1", "true", "yes"):
         logger.info("즉시 실행 모드 (--run-now)")
         run_job()
+    # Catch-up: 오늘 7시가 지났는데 이메일 미발송이면 바로 실행
+    elif _should_catchup():
+        logger.info("⚡ Catch-up 실행 — 오늘 %02d:%02d 이후 재시작됐으나 이메일 미발송 감지. 지금 바로 실행합니다.", SCHEDULE_HOUR, SCHEDULE_MINUTE)
+        run_job()
+    else:
+        next_run = schedule.next_run()
+        logger.info("다음 실행 예정: %s", next_run.strftime("%Y-%m-%d %H:%M") if next_run else "없음")
 
     logger.info("스케줄러 대기 중... (Ctrl+C로 종료)")
     while True:

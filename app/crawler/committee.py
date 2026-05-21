@@ -182,7 +182,7 @@ def run() -> list[dict]:
             items = []
             for site in COMMITTEE_SITES:
                 items += search_site(site, keyword)
-                time.sleep(0.5)
+                time.sleep(0.3)
             items += search_nara_committee(keyword)
 
             new_count = 0
