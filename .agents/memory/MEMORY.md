@@ -1,0 +1,3 @@
+- [Railway.or.kr EUC-KR encoding](railway-encoding.md) — railway.or.kr uses EUC-KR; use resp.content not resp.text with forced utf-8
+- [Timezone fix for Korean 7AM](timezone-kst.md) — Server is UTC; schedule at UTC 22:00 = KST 07:00. Use zoneinfo.ZoneInfo("Asia/Seoul") for all time checks.
+- [Committee filter design](committee-filter.md) — Strip [org] bracket prefix before keyword check to avoid '위원회' in org name causing false positives; require_field=False for railway.or.kr board which is already domain-specific.
