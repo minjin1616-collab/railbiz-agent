@@ -47,14 +47,8 @@ COMMITTEE_SITES = [
     {
         "name": "한국연구재단",
         "url": "https://www.nrf.re.kr/biz/info/notice/list",
-        "params": {"menu_no": "378", "biz_no": "", "search_keyword": "{keyword}"},
+        "params": {"menu_no": "378", "search_keyword": "{keyword}"},
         "base": "https://www.nrf.re.kr",
-    },
-    {
-        "name": "서울교통공사",
-        "url": "https://www.seoulmetro.co.kr/kr/board.do",
-        "params": {"menuIdx": "551", "searchType": "TITLE", "keyword": "{keyword}"},
-        "base": "https://www.seoulmetro.co.kr",
     },
     {
         "name": "한국철도공사",
@@ -70,9 +64,25 @@ COMMITTEE_SITES = [
     },
 ]
 
-FILTER_KEYWORDS = COMMITTEE_KEYWORDS + COMMITTEE_FIELDS + [
-    "위원", "모집", "선발", "공모", "위촉"
+MUST_CONTAIN = [
+    "위원", "모집", "위촉", "선발", "공모",
+    "자문", "심의", "평가", "검토", "점검",
 ]
+
+
+def _is_committee_post(title: str) -> bool:
+    """제목에 위원 모집 관련 단어가 실제로 포함돼 있는지 검증."""
+    return any(kw in title for kw in MUST_CONTAIN)
+
+
+def _build_url(href: str, base: str) -> str:
+    if not href:
+        return ""
+    if href.startswith("http"):
+        return href
+    if href.startswith("/"):
+        return base.rstrip("/") + href
+    return base.rstrip("/") + "/" + href
 
 
 def _parse_board(html: str, keyword: str, source_name: str, base_url: str) -> list[dict]:
@@ -94,32 +104,23 @@ def _parse_board(html: str, keyword: str, source_name: str, base_url: str) -> li
             if not title_el:
                 continue
             title = title_el.get_text(strip=True)
-            if not title or len(title) < 4:
+            if not title or len(title) < 5:
                 continue
 
-            if not any(kw in title for kw in FILTER_KEYWORDS):
+            if not _is_committee_post(title):
                 continue
 
-            href = title_el.get("href", "")
-            if href.startswith("http"):
-                link = href
-            elif href.startswith("/"):
-                link = base_url + href
-            elif href:
-                link = base_url + "/" + href
-            else:
-                link = ""
+            link = _build_url(title_el.get("href", ""), base_url)
 
-            org = source_name
             period = ""
             for col in cols:
                 text = col.get_text(strip=True)
-                if ("~" in text or ("." in text and len(text) < 25)):
+                if "~" in text and len(text) < 30:
                     period = text
                     break
 
             items.append({
-                "organization": org,
+                "organization": source_name,
                 "title": title,
                 "period": period,
                 "url": link,
@@ -162,7 +163,10 @@ def search_nara_committee(keyword: str) -> list[dict]:
             verify=False,
         )
         resp.encoding = "utf-8"
-        return _parse_board(resp.text, keyword, "나라장터", "https://www.g2b.go.kr")
+        items = _parse_board(resp.text, keyword, "나라장터", "https://www.g2b.go.kr")
+        if items:
+            logger.info("나라장터 위원모집 '%s': %d건 수집", keyword, len(items))
+        return items
     except Exception as e:
         logger.debug("나라장터 위원모집 '%s': %s", keyword, e)
         return []
@@ -173,7 +177,9 @@ def run() -> list[dict]:
     seen = set()
 
     search_keywords = COMMITTEE_KEYWORDS + [
-        f"{kw} {field}" for kw in ["기술자문위원", "평가위원", "심의위원"] for field in COMMITTEE_FIELDS[:2]
+        f"{kw} {field}"
+        for kw in ["기술자문위원", "평가위원", "심의위원"]
+        for field in COMMITTEE_FIELDS[:2]
     ]
     search_keywords = list(dict.fromkeys(search_keywords))
 

@@ -5,6 +5,7 @@ import sys
 import time
 import traceback
 from datetime import datetime, date
+from zoneinfo import ZoneInfo
 
 import urllib3
 import schedule
@@ -17,6 +18,17 @@ from db.database import init_db
 
 os.makedirs(LOG_DIR, exist_ok=True)
 
+KST = ZoneInfo("Asia/Seoul")
+
+
+def _kst_now() -> datetime:
+    return datetime.now(KST)
+
+
+def _kst_today() -> str:
+    return _kst_now().strftime("%Y-%m-%d")
+
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s — %(message)s",
@@ -24,7 +36,7 @@ logging.basicConfig(
     handlers=[
         logging.StreamHandler(sys.stdout),
         logging.FileHandler(
-            os.path.join(LOG_DIR, f"railbiz_{datetime.now().strftime('%Y%m')}.log"),
+            os.path.join(LOG_DIR, f"railbiz_{_kst_now().strftime('%Y%m')}.log"),
             encoding="utf-8",
         ),
     ],
@@ -35,7 +47,7 @@ logger = logging.getLogger("railbiz.main")
 
 def run_job():
     logger.info("=" * 60)
-    logger.info("RailBiz AI Agent 작업 시작")
+    logger.info("RailBiz AI Agent 작업 시작  [KST %s]", _kst_now().strftime("%Y-%m-%d %H:%M"))
     logger.info("=" * 60)
 
     announcements, committees, startups = [], [], []
@@ -71,7 +83,10 @@ def run_job():
         logger.info("요약 완료 (%d자)", len(summary))
     except Exception:
         logger.error("AI 요약 오류:\n%s", traceback.format_exc())
-        summary = f"요약 생성 실패 — 수집 결과: 입찰 {len(announcements)}건 / 위원모집 {len(committees)}건 / 창업지원 {len(startups)}건"
+        summary = (
+            f"요약 생성 실패 — 수집 결과: 입찰 {len(announcements)}건 / "
+            f"위원모집 {len(committees)}건 / 창업지원 {len(startups)}건"
+        )
 
     try:
         from mailer.send_email import send
@@ -93,50 +108,65 @@ def run_job():
 
 
 def _today_email_sent() -> bool:
-    """오늘 이미 이메일 발송 성공 여부 확인."""
+    """오늘(KST 기준) 이메일 발송 성공 여부 확인."""
     try:
         from db.database import get_conn
         conn = get_conn()
+        today_kst = _kst_today()
         row = conn.execute(
-            """SELECT COUNT(*) FROM email_logs
-               WHERE status='success'
-               AND date(sent_at)=date('now','localtime')"""
+            "SELECT COUNT(*) FROM email_logs WHERE status='success' AND date(sent_at)=?",
+            (today_kst,),
         ).fetchone()
         conn.close()
-        return (row[0] > 0)
+        return row[0] > 0
     except Exception:
         return False
 
 
 def _should_catchup() -> bool:
-    """오늘 7시가 지났는데 이메일이 안 갔으면 True."""
-    now = datetime.now()
+    """KST 기준으로 오늘 07:00이 지났는데 이메일이 안 갔으면 True."""
+    now_kst = _kst_now()
     scheduled_passed = (
-        now.hour > SCHEDULE_HOUR
-        or (now.hour == SCHEDULE_HOUR and now.minute >= SCHEDULE_MINUTE)
+        now_kst.hour > SCHEDULE_HOUR
+        or (now_kst.hour == SCHEDULE_HOUR and now_kst.minute >= SCHEDULE_MINUTE)
     )
     return scheduled_passed and not _today_email_sent()
 
 
+def _utc_schedule_time() -> str:
+    """KST 07:00 → UTC 변환 (서버가 UTC이므로 -9시간)."""
+    utc_hour = (SCHEDULE_HOUR - 9) % 24
+    return f"{utc_hour:02d}:{SCHEDULE_MINUTE:02d}"
+
+
 def main():
+    now_kst = _kst_now()
+    utc_sched = _utc_schedule_time()
+
     logger.info("RailBiz AI Agent 시작")
-    logger.info("스케줄: 매일 %02d:%02d", SCHEDULE_HOUR, SCHEDULE_MINUTE)
+    logger.info("서버시간(UTC): %s | 한국시간(KST): %s",
+                datetime.utcnow().strftime("%H:%M"), now_kst.strftime("%H:%M"))
+    logger.info("발송 스케줄: 매일 KST %02d:%02d  (서버 UTC %s)", SCHEDULE_HOUR, SCHEDULE_MINUTE, utc_sched)
 
     init_db()
 
-    schedule.every().day.at(f"{SCHEDULE_HOUR:02d}:{SCHEDULE_MINUTE:02d}").do(run_job)
+    schedule.every().day.at(utc_sched).do(run_job)
 
-    # 즉시 실행 플래그
     if "--run-now" in sys.argv or os.environ.get("RUN_NOW", "").lower() in ("1", "true", "yes"):
         logger.info("즉시 실행 모드 (--run-now)")
         run_job()
-    # Catch-up: 오늘 7시가 지났는데 이메일 미발송이면 바로 실행
     elif _should_catchup():
-        logger.info("⚡ Catch-up 실행 — 오늘 %02d:%02d 이후 재시작됐으나 이메일 미발송 감지. 지금 바로 실행합니다.", SCHEDULE_HOUR, SCHEDULE_MINUTE)
+        logger.info(
+            "⚡ Catch-up 실행 — KST %s 기준 %02d:%02d 이후 재시작됐으나 오늘 이메일 미발송. 지금 바로 실행합니다.",
+            now_kst.strftime("%Y-%m-%d"), SCHEDULE_HOUR, SCHEDULE_MINUTE,
+        )
         run_job()
     else:
-        next_run = schedule.next_run()
-        logger.info("다음 실행 예정: %s", next_run.strftime("%Y-%m-%d %H:%M") if next_run else "없음")
+        next_run_utc = schedule.next_run()
+        if next_run_utc:
+            from datetime import timezone, timedelta
+            next_kst = next_run_utc.replace(tzinfo=timezone.utc).astimezone(KST)
+            logger.info("다음 발송 예정: KST %s", next_kst.strftime("%Y-%m-%d %H:%M"))
 
     logger.info("스케줄러 대기 중... (Ctrl+C로 종료)")
     while True:
