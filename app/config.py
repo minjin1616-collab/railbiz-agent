@@ -77,4 +77,4 @@ REQUEST_HEADERS = {
     "Connection": "keep-alive",
 }
 
-REQUEST_TIMEOUT = 15
+REQUEST_TIMEOUT = 6

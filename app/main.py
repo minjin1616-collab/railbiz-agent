@@ -1,10 +1,13 @@
 """RailBiz AI Agent — 메인 실행 파일."""
+import json
 import logging
 import os
 import sys
+import threading
 import time
 import traceback
 from datetime import datetime, date
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from zoneinfo import ZoneInfo
 
 import urllib3
@@ -43,6 +46,45 @@ logging.basicConfig(
 )
 
 logger = logging.getLogger("railbiz.main")
+
+
+# ── 헬스체크 HTTP 서버 ──────────────────────────────────────────────────────
+class _HealthHandler(BaseHTTPRequestHandler):
+    """Replit 컨테이너 유지용 경량 HTTP 서버."""
+
+    def do_GET(self):
+        payload = json.dumps({
+            "status": "running",
+            "kst_now": _kst_now().strftime("%Y-%m-%d %H:%M KST"),
+            "schedule": f"매일 KST {SCHEDULE_HOUR:02d}:{SCHEDULE_MINUTE:02d}",
+        }, ensure_ascii=False).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def log_message(self, fmt, *args):  # HTTP 접근 로그 억제
+        pass
+
+
+def _start_health_server():
+    """가용 포트를 찾아 헬스체크 HTTP 서버를 백그라운드 쓰레드로 시작.
+    포트 바인딩 실패 시 경고만 남기고 메인 프로세스는 계속 실행된다."""
+    candidates = [int(os.environ.get("PORT", 5000))] + [5000, 5001, 3000, 4000]
+    for port in dict.fromkeys(candidates):  # 중복 제거, 순서 유지
+        try:
+            server = HTTPServer(("0.0.0.0", port), _HealthHandler)
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            logger.info("헬스체크 서버 가동: 포트 %d  (GET / → 200 OK)", port)
+            return port
+        except OSError:
+            continue
+    logger.warning("헬스체크 서버 바인딩 실패 — 스케줄러는 정상 실행됩니다.")
+
+
+# ────────────────────────────────────────────────────────────────────────────
 
 
 def run_job():
@@ -148,6 +190,7 @@ def main():
                 datetime.utcnow().strftime("%H:%M"), now_kst.strftime("%H:%M"))
     logger.info("발송 스케줄: 매일 KST %02d:%02d  (서버 UTC %s)", SCHEDULE_HOUR, SCHEDULE_MINUTE, utc_sched)
 
+    _start_health_server()
     init_db()
 
     schedule.every().day.at(utc_sched).do(run_job)

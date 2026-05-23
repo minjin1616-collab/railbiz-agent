@@ -168,11 +168,14 @@ def get_today_startup():
 
 def log_email(recipient, subject, status, error_msg=None):
     try:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        kst_now = datetime.now(ZoneInfo("Asia/Seoul")).strftime("%Y-%m-%d %H:%M:%S")
         conn = get_conn()
         conn.execute(
-            """INSERT INTO email_logs (recipient, subject, status, error_msg)
-               VALUES (?, ?, ?, ?)""",
-            (recipient, subject, status, error_msg),
+            """INSERT INTO email_logs (sent_at, recipient, subject, status, error_msg)
+               VALUES (?, ?, ?, ?, ?)""",
+            (kst_now, recipient, subject, status, error_msg),
         )
         conn.commit()
         conn.close()

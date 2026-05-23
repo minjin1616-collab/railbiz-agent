@@ -3,9 +3,10 @@ import logging
 import os
 import smtplib
 import sys
-from datetime import date
+from datetime import datetime
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from config import EMAIL_ADDRESS, EMAIL_PASSWORD, EMAIL_RECIPIENTS
@@ -42,7 +43,7 @@ def _items_to_html(items: list, fields: list[tuple]) -> str:
 
 def build_html(summary: str, announcements: list, committees: list, startups: list) -> str:
     template = _load_template()
-    today_str = date.today().strftime("%Y년 %m월 %d일")
+    today_str = datetime.now(ZoneInfo("Asia/Seoul")).strftime("%Y년 %m월 %d일")
 
     summary_html = summary.replace("\n", "<br>")
 
@@ -76,7 +77,7 @@ def send(summary: str, announcements: list, committees: list, startups: list) ->
         logger.error("이메일 설정 없음 — EMAIL_ADDRESS, EMAIL_PASSWORD 환경변수를 확인하세요.")
         return False
 
-    today_str = date.today().strftime("%Y.%m.%d")
+    today_str = datetime.now(ZoneInfo("Asia/Seoul")).strftime("%Y.%m.%d")
     subject = f"[RailBiz AI] {today_str} 오늘의 철도·창업 브리핑"
     recipients = [r.strip() for r in EMAIL_RECIPIENTS.split(",") if r.strip()]
     if not recipients:

@@ -271,7 +271,7 @@ def search_site(site: dict, keyword: str) -> list[dict]:
             site["url"],
             params=params,
             headers=REQUEST_HEADERS,
-            timeout=REQUEST_TIMEOUT,
+            timeout=(3, REQUEST_TIMEOUT),  # (connect_timeout, read_timeout)
             verify=False,
         )
         resp.encoding = "utf-8"
@@ -291,7 +291,7 @@ def search_nara_committee(keyword: str) -> list[dict]:
             url,
             params={"bidSearchType": "3", "searchString": keyword, "pageIndex": "1"},
             headers={**REQUEST_HEADERS, "Referer": "https://www.g2b.go.kr/"},
-            timeout=REQUEST_TIMEOUT,
+            timeout=(3, REQUEST_TIMEOUT),
             verify=False,
         )
         resp.encoding = "utf-8"
@@ -308,22 +308,27 @@ def search_nara_committee(keyword: str) -> list[dict]:
 # 메인 실행
 # ══════════════════════════════════════════════
 def run() -> list[dict]:
+    import threading
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
     all_items: list[dict] = []
     seen: set[tuple] = set()
+    _lock = threading.Lock()
 
     def _save(item: dict) -> bool:
         key = (item["title"], item["organization"])
-        if key in seen:
-            return False
-        seen.add(key)
-        insert_committee(
-            organization=item["organization"],
-            title=item["title"],
-            period=item["period"],
-            url=item["url"],
-            keyword=item["keyword"],
-        )
-        all_items.append(item)
+        with _lock:
+            if key in seen:
+                return False
+            seen.add(key)
+            insert_committee(
+                organization=item["organization"],
+                title=item["title"],
+                period=item["period"],
+                url=item["url"],
+                keyword=item["keyword"],
+            )
+            all_items.append(item)
         return True
 
     # 1. 한국철도학회 게시판 (분야 필터 내장)
@@ -333,27 +338,45 @@ def run() -> list[dict]:
     except Exception as e:
         logger.error("한국철도학회 크롤링 오류: %s", e)
 
-    # 2. 공공기관 게시판 × 키워드
+    # 2. 공공기관 게시판 × 키워드 — 사이트를 병렬 처리해 속도 개선
     search_pairs = [
         (kw, field)
         for kw in COMMITTEE_KEYWORDS
         for field in COMMITTEE_TECH_FIELDS[:6]  # 상위 6개 분야
     ]
     search_terms = list(dict.fromkeys(
-        [f"{kw} {f}" for kw, f in search_pairs] + COMMITTEE_KEYWORDS
-    ))
+        [f"{kw} {f}" for kw, f in search_pairs] + list(COMMITTEE_KEYWORDS)
+    ))[:20]
 
-    for term in search_terms[:20]:
-        try:
-            for site in COMMITTEE_SITES:
-                for item in search_site(site, term):
+    # 모든 (term × site) 조합을 한 번에 병렬 실행, 최대 3분 상한
+    MAX_WORKERS = 20
+    SECTION_TIMEOUT = 180  # 3분
+
+    def _fetch_one(term: str, site: dict) -> list[dict]:
+        return search_site(site, term)
+
+    def _fetch_nara(term: str) -> list[dict]:
+        return search_nara_committee(term)
+
+    tasks: list[tuple] = []
+    for term in search_terms:
+        for site in COMMITTEE_SITES:
+            tasks.append(("site", term, site))
+        tasks.append(("nara", term, None))
+
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as ex:
+        futs = {}
+        for kind, term, site in tasks:
+            if kind == "site":
+                futs[ex.submit(_fetch_one, term, site)] = (term, site)
+            else:
+                futs[ex.submit(_fetch_nara, term)] = (term, None)
+        for fut in as_completed(futs, timeout=SECTION_TIMEOUT):
+            try:
+                for item in fut.result():
                     _save(item)
-                time.sleep(0.3)
-            for item in search_nara_committee(term):
-                _save(item)
-            time.sleep(0.8)
-        except Exception as e:
-            logger.error("위원모집 오류 ('%s'): %s", term, e)
+            except Exception:
+                pass
 
     logger.info("위원모집 총 %d건 수집 완료", len(all_items))
     return all_items
