@@ -1,0 +1,31 @@
+name: RailBiz 매일 오전 7시 이메일 발송
+
+on:
+  schedule:
+    - cron: '0 22 * * *'  # 매일 UTC 22:00 = KST 07:00
+  workflow_dispatch:       # GitHub 웹에서 수동 실행 버튼
+
+jobs:
+  send-email:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: 코드 체크아웃
+        uses: actions/checkout@v4
+
+      - name: Python 3.11 설정
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: 패키지 설치
+        run: pip install -r requirements.txt
+
+      - name: RailBiz 에이전트 실행
+        env:
+          EMAIL_ADDRESS: ${{ secrets.EMAIL_ADDRESS }}
+          EMAIL_PASSWORD: ${{ secrets.EMAIL_PASSWORD }}
+          EMAIL_RECIPIENTS: ${{ secrets.EMAIL_RECIPIENTS }}
+        run: python app/main.py --run-now

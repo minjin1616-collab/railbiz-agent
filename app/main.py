@@ -198,6 +198,7 @@ def main():
     if "--run-now" in sys.argv or os.environ.get("RUN_NOW", "").lower() in ("1", "true", "yes"):
         logger.info("즉시 실행 모드 (--run-now)")
         run_job()
+        sys.exit(0)  # GitHub Actions 등 일회성 실행 환경에서 정상 종료
     elif _should_catchup():
         logger.info(
             "⚡ Catch-up 실행 — KST %s 기준 %02d:%02d 이후 재시작됐으나 오늘 이메일 미발송. 지금 바로 실행합니다.",
